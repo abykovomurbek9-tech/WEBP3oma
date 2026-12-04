@@ -1,0 +1,395 @@
+:root {
+  --bg-main: #1b191e;
+  --cream: #f4eedc;
+  --text-primary: #efece6;
+  --text-secondary: #b5b0a8;
+  --text-sidebar-heading: #b7d7c2;
+  --text-sidebar-body: #88b59b;
+  --input-bg: #eef7f8;
+  --input-text: #2e4e54;
+  --pagination-blue: #8ee7ff;
+  --star-gold: #e5b73b;
+  --glow-cream: 0 0 18px rgba(244, 238, 220, 0.45), 0 0 6px rgba(244, 238, 220, 0.3);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Основной контейнер приложения */
+.app-wrapper {
+  display: flex;
+  min-height: 100vh;
+  width: 100%;
+}
+
+.main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 48px 36px;
+  transition: padding 0.3s ease;
+}
+
+/* Шапка и строка поиска */
+.header {
+  width: 100%;
+  max-width: 1060px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.app-title {
+  font-size: 24px;
+  font-weight: 400;
+  letter-spacing: 0.2px;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+}
+
+.search-box {
+  position: relative;
+  width: 310px;
+  height: 40px;
+}
+
+.search-input {
+  width: 100%;
+  height: 100%;
+  background-color: var(--input-bg);
+  border: none;
+  border-radius: 3px;
+  padding: 0 38px 0 12px;
+  font-size: 16px;
+  font-family: inherit;
+  color: var(--input-text);
+  outline: none;
+}
+
+.search-input::placeholder {
+  color: var(--input-text);
+  opacity: 0.92;
+}
+
+.search-input:focus {
+  outline: none;
+  box-shadow: 0 0 12px rgba(238, 247, 248, 0.22);
+}
+
+.search-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  color: #1e2a2d;
+}
+
+/* Панель сортировки */
+.controls-bar {
+  width: 100%;
+  max-width: 1060px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+  margin-bottom: 24px;
+}
+
+.sort-label {
+  font-size: 17px;
+  color: var(--text-primary);
+  margin-right: 4px;
+}
+
+.sort-pill {
+  background: transparent;
+  color: var(--text-primary);
+  border: 1.5px solid #c9c5bd;
+  border-radius: 999px;
+  padding: 5px 18px;
+  font-size: 16px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.sort-pill:hover {
+  border-color: var(--cream);
+}
+
+.sort-pill.active {
+  background-color: var(--cream);
+  color: #262428;
+  border-color: var(--cream);
+  box-shadow: var(--glow-cream);
+  font-weight: 500;
+}
+
+/* Сетка карточек фильмов */
+.movies-grid {
+  width: 100%;
+  max-width: 1060px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  column-gap: 36px;
+  row-gap: 24px;
+}
+
+/* Когда открыта боковая панель — сетка становится 2-колоночной */
+.app-wrapper.sidebar-open .movies-grid {
+  grid-template-columns: repeat(2, 1fr);
+  max-width: 780px;
+}
+
+.app-wrapper.sidebar-open .controls-bar,
+.app-wrapper.sidebar-open .header {
+  max-width: 780px;
+}
+
+/* Карточка фильма */
+.movie-card {
+  padding: 14px 16px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background-color 0.22s ease, box-shadow 0.22s ease, transform 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  user-select: none;
+}
+
+.movie-card:hover:not(.selected) {
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+.movie-card.selected {
+  background-color: var(--cream);
+  box-shadow: var(--glow-cream);
+}
+
+.movie-title {
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+  margin-bottom: 1px;
+}
+
+.movie-card.selected .movie-title {
+  color: #252328;
+}
+
+.movie-meta {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.movie-card.selected .movie-meta {
+  color: #4b4844;
+}
+
+.movie-rating {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+.movie-card.selected .movie-rating {
+  color: #4b4844;
+}
+
+.star-icon {
+  width: 15px;
+  height: 15px;
+  fill: var(--star-gold);
+  flex-shrink: 0;
+}
+
+/* Три индикаторные точки под рейтингом */
+.dots-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #dcd8d0;
+  transition: background-color 0.2s ease;
+}
+
+.movie-card.selected .dot {
+  background-color: #36343a;
+}
+
+/* Пагинация внизу */
+.pagination {
+  margin-top: auto;
+  padding-top: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--pagination-blue);
+}
+
+.page-btn {
+  background: none;
+  border: none;
+  color: var(--pagination-blue);
+  opacity: 0.9;
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 5px;
+  transition: opacity 0.15s ease, text-shadow 0.15s ease;
+}
+
+.page-btn:hover {
+  opacity: 1;
+  text-shadow: 0 0 12px rgba(142, 231, 255, 0.75);
+}
+
+.page-btn.active {
+  opacity: 1;
+  font-weight: 600;
+  text-shadow: 0 0 12px rgba(142, 231, 255, 0.65);
+}
+
+.page-dots {
+  letter-spacing: 2px;
+  color: var(--pagination-blue);
+  opacity: 0.9;
+}
+
+/* Правая выдвижная панель с деталями фильма */
+.details-sidebar {
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, #27262a 0%, #1d1c20 100%);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.45);
+  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.app-wrapper.sidebar-open .details-sidebar {
+  width: 340px;
+  opacity: 1;
+  margin-top: 172px;
+  margin-right: 14px;
+  margin-bottom: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(220, 228, 222, 0.14);
+}
+
+.sidebar-inner {
+  width: 340px;
+  padding: 24px 26px 32px;
+  position: relative;
+}
+
+.close-sidebar {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  background: none;
+  border: none;
+  color: var(--text-sidebar-heading);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px;
+  transition: color 0.15s ease;
+}
+
+.close-sidebar:hover {
+  color: #ffffff;
+}
+
+.detail-section {
+  margin-bottom: 18px;
+}
+
+.detail-section:first-of-type {
+  margin-top: 14px;
+}
+
+.detail-heading {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-sidebar-heading);
+  margin-bottom: 8px;
+  text-transform: lowercase;
+}
+
+.detail-text {
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--text-sidebar-body);
+}
+
+/* Статус загрузки / пустого поиска */
+.status-banner {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 40px 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+
+@media (max-width: 960px) {
+  .movies-grid,
+  .app-wrapper.sidebar-open .movies-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .app-wrapper.sidebar-open .details-sidebar {
+    position: fixed;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    margin: 0;
+    z-index: 50;
+    border-radius: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .main-area {
+    padding: 20px 18px;
+  }
+  .movies-grid,
+  .app-wrapper.sidebar-open .movies-grid {
+    grid-template-columns: 1fr;
+  }
+}

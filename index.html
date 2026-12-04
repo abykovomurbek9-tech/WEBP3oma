@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>search movies</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-wrapper" id="appWrapper">
+    <main class="main-area">
+      <header class="header">
+        <h1 class="app-title">search movies</h1>
+        <form class="search-box" id="searchForm">
+          <input
+            type="text"
+            class="search-input"
+            id="searchInput"
+            placeholder="Movie Title"
+            autocomplete="off"
+          />
+          <button type="submit" class="search-btn" aria-label="Search">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="10.5" cy="10.5" r="6.5"></circle>
+              <line x1="15.5" y1="15.5" x2="21" y2="21"></line>
+            </svg>
+          </button>
+        </form>
+      </header>
+
+      <div class="controls-bar">
+        <span class="sort-label">sort by:</span>
+        <button type="button" class="sort-pill" data-sort="year">year</button>
+        <button type="button" class="sort-pill" data-sort="rating">rating</button>
+        <button type="button" class="sort-pill" data-sort="length">length</button>
+      </div>
+
+      <section class="movies-grid" id="moviesGrid"></section>
+
+      <nav class="pagination" id="pagination" aria-label="Pagination"></nav>
+    </main>
+
+    <aside class="details-sidebar" id="detailsSidebar">
+      <div class="sidebar-inner">
+        <button type="button" class="close-sidebar" id="closeSidebar" aria-label="Close details">✕</button>
+        <div class="detail-section">
+          <h2 class="detail-heading">plot</h2>
+          <p class="detail-text" id="detailPlot"></p>
+        </div>
+        <div class="detail-section">
+          <h2 class="detail-heading">actors</h2>
+          <p class="detail-text" id="detailActors"></p>
+        </div>
+        <div class="detail-section">
+          <h2 class="detail-heading">awards</h2>
+          <p class="detail-text" id="detailAwards"></p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
