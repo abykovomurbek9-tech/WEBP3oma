@@ -1,30 +1,44 @@
-// Демо-ключ OMDb API + автоматический резерв на iTunes Search API (без ключей и CORS-ограничений)
+// ===== Настройки =====
+// 'trilogy' — общий демо-ключ, он часто упирается в лимит запросов.
+// Свой бесплатный ключ: https://www.omdbapi.com/apikey.aspx
 const OMDB_API_KEY = 'trilogy';
-const PAGE_SIZE = 9;
+const OMDB_URL = 'https://www.omdbapi.com/';
+const PAGE_SIZE = 9;          // карточек на странице сайта
+const MAX_OMDB_PAGES = 3;     // сколько страниц (по 10 фильмов) берём у OMDb
+const DETAILS_BATCH_SIZE = 5; // сколько запросов за деталями шлём одновременно
+const NO_DATA = '—';
 
-// Стартовая коллекция фильмов, повторяющая референс со скриншотов
-const DEFAULT_MOVIES = Array.from({ length: 9 }, (_, i) => ({
+// Какое поле фильма использовать для каждой сортировки
+const SORT_KEYS = { year: 'year', rating: 'rating', length: 'runtimeMinutes' };
+
+// Ответы OMDb, которые значат "ничего не найдено", а не "сломалось"
+const OMDB_EMPTY_ERRORS = ['Movie not found!', 'Too many results.'];
+
+// Стартовая коллекция (как на референсе)
+const DEFAULT_MOVIES = Array.from({ length: 27 }, (_, i) => ({
   id: `hyper-${i + 1}`,
   title: 'Hypernormalisation',
   year: 2016,
   runtimeMinutes: 166,
-  runtimeText: '2h 46m',
   rating: 8.4,
-  plot: 'We live in a time of great uncertainty and confusion. Events keep happening that seem inexplicable and out of control. Donald Trump, Brexit, the War in Syria, the endless migrant crisis, random bomb attacks. And those who are supposed to be in power are paralysed - they have no idea what to do.This film is the epic story of how we got to this strange place. It explains not only why these chaotic events are happening - but also why we, and our politicians, cannot understand them.',
+  plot: 'We live in a time of great uncertainty and confusion. Events keep happening that seem inexplicable and out of control. Donald Trump, Brexit, the War in Syria, the endless migrant crisis, random bomb attacks. And those who are supposed to be in power are paralysed - they have no idea what to do. This film is the epic story of how we got to this strange place. It explains not only why these chaotic events are happening - but also why we, and our politicians, cannot understand them.',
   actors: 'Adam Curtis',
   awards: 'Movie of the Year (nominated), Diversity in Media Awards, 2017'
 }));
 
-// Состояние приложения
+// ===== Состояние =====
 const state = {
-  allMovies: [...DEFAULT_MOVIES],
-  currentQuery: '',
-  sortBy: null, // 'year' | 'rating' | 'length' | null
+  movies: [...DEFAULT_MOVIES],
+  sortBy: null,      // 'year' | 'rating' | 'length' | null
   selectedId: null,
   currentPage: 1,
-  totalPages: 9
+  notice: ''         // сообщение для пользователя (ошибка, резервный источник)
 };
 
+let searchToken = 0;            // номер последнего поиска (защита от "гонки" запросов)
+const detailsCache = new Map(); // imdbID -> фильм с деталями, чтобы не грузить повторно
+
+// ===== Элементы страницы =====
 const appWrapper = document.getElementById('appWrapper');
 const moviesGrid = document.getElementById('moviesGrid');
 const paginationEl = document.getElementById('pagination');
@@ -37,298 +51,291 @@ const detailPlot = document.getElementById('detailPlot');
 const detailActors = document.getElementById('detailActors');
 const detailAwards = document.getElementById('detailAwards');
 
-// Преобразование минут в формат "2h 46m"
-function formatMinutes(mins) {
-  if (!mins || isNaN(mins)) return '1h 55m';
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
-}
-
-// Парсинг строки runtime из OMDb ("166 min" -> { mins: 166, text: "2h 46m" })
-function parseOmdbRuntime(runtimeStr) {
-  const match = String(runtimeStr || '').match(/(\d+)/);
-  const mins = match ? parseInt(match[1], 10) : 115;
-  return { mins, text: formatMinutes(mins) };
-}
-
-// Парсинг года даже если в OMDb указан диапазон вроде "2016–2018"
-function parseYear(yearStr) {
-  const match = String(yearStr || '').match(/(\d{4})/);
-  return match ? parseInt(match[1], 10) : 0;
-}
-
-// Загрузка деталей по списку элементов OMDb
-async function enrichOmdbItems(items) {
-  return Promise.all(
-    items.map(async (item) => {
-      try {
-        const detailRes = await fetch(`https://www.omdbapi.com/?apikey=${OMDB_API_KEY}&i=${item.imdbID}&plot=full`);
-        const d = await detailRes.json();
-        const rt = parseOmdbRuntime(d.Runtime);
-        const parsedRating = parseFloat(d.imdbRating);
-        return {
-          id: item.imdbID,
-          title: d.Title || item.Title,
-          year: parseYear(d.Year || item.Year),
-          runtimeMinutes: rt.mins,
-          runtimeText: rt.text,
-          rating: Number.isFinite(parsedRating) ? parsedRating : 0,
-          plot: d.Plot && d.Plot !== 'N/A' ? d.Plot : 'No plot description available for this title.',
-          actors: d.Actors && d.Actors !== 'N/A' ? d.Actors : 'Cast information unavailable',
-          awards: d.Awards && d.Awards !== 'N/A' ? d.Awards : 'No recorded awards'
-        };
-      } catch {
-        return {
-          id: item.imdbID,
-          title: item.Title,
-          year: parseYear(item.Year),
-          runtimeMinutes: 120,
-          runtimeText: '2h 0m',
-          rating: 0,
-          plot: 'Plot details unavailable.',
-          actors: 'Unknown',
-          awards: 'N/A'
-        };
-      }
-    })
-  );
-}
-
-// Поиск фильмов через OMDb API (подтягиваем до 3 страниц для честной сортировки)
-async function fetchFromOmdb(query) {
-  const firstUrl = `https://www.omdbapi.com/?apikey=${OMDB_API_KEY}&s=${encodeURIComponent(query)}&type=movie&page=1`;
-  const res = await fetch(firstUrl);
-  const data = await res.json();
-
-  if (data.Response !== 'True' || !Array.isArray(data.Search)) {
-    throw new Error(data.Error || 'No OMDb results');
-  }
-
-  let rawItems = [...data.Search];
-  const totalResults = parseInt(data.totalResults, 10) || rawItems.length;
-  const apiPagesAvailable = Math.min(3, Math.ceil(totalResults / 10));
-
-  if (apiPagesAvailable > 1) {
-    const extraPages = await Promise.all(
-      Array.from({ length: apiPagesAvailable - 1 }, (_, idx) => idx + 2).map(async (p) => {
-        try {
-          const r = await fetch(`https://www.omdbapi.com/?apikey=${OMDB_API_KEY}&s=${encodeURIComponent(query)}&type=movie&page=${p}`);
-          const d = await r.json();
-          return d.Response === 'True' && Array.isArray(d.Search) ? d.Search : [];
-        } catch {
-          return [];
-        }
-      })
-    );
-    extraPages.forEach((arr) => rawItems.push(...arr));
-  }
-
-  // Убираем возможные дубликаты по imdbID
-  const uniqueMap = new Map();
-  rawItems.forEach((item) => {
-    if (!uniqueMap.has(item.imdbID)) uniqueMap.set(item.imdbID, item);
-  });
-
-  const detailed = await enrichOmdbItems(Array.from(uniqueMap.values()));
-  return detailed;
-}
-
-// Резервный поиск через публичный iTunes Movies API
-async function fetchFromItunes(query) {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=movie&limit=30`;
-  const res = await fetch(url);
-  const data = await res.json();
-
-  if (!data.results || data.results.length === 0) {
-    return [];
-  }
-
-  return data.results.map((m, idx) => {
-    const mins = m.trackTimeMillis ? Math.round(m.trackTimeMillis / 60000) : 118;
-    const year = m.releaseDate ? new Date(m.releaseDate).getFullYear() : 2021;
-    const pseudoRating = Number((6.5 + ((m.trackId || idx) % 25) * 0.1).toFixed(1));
-    return {
-      id: `itunes-${m.trackId || idx}`,
-      title: m.trackName,
-      year,
-      runtimeMinutes: mins,
-      runtimeText: formatMinutes(mins),
-      rating: pseudoRating,
-      plot: m.longDescription || m.shortDescription || 'No plot summary available.',
-      actors: m.artistName || 'Cast unavailable',
-      awards: `${m.primaryGenreName || 'Feature Film'} • ${m.contentAdvisoryRating || 'PG-13'}`
-    };
-  });
-}
-
-// Главная функция поиска
-async function searchMovies(query) {
-  const trimmed = query.trim();
-  state.currentQuery = trimmed;
-  state.currentPage = 1;
-  closeSidebar();
-
-  if (!trimmed) {
-    state.allMovies = [...DEFAULT_MOVIES];
-    render();
-    return;
-  }
-
-  moviesGrid.innerHTML = `<div class="status-banner">Searching "${escapeHtml(trimmed)}"...</div>`;
-
-  try {
-    state.allMovies = await fetchFromOmdb(trimmed);
-  } catch {
-    try {
-      state.allMovies = await fetchFromItunes(trimmed);
-    } catch {
-      state.allMovies = [];
-    }
-  }
-
-  render();
-}
-
-// Сортировка всего списка по убыванию: лучшие (новые / высокий рейтинг / длинные) -> на ухудшение
-function getSortedMovies() {
-  const list = [...state.allMovies];
-  if (state.sortBy === 'year') {
-    list.sort((a, b) => (b.year || 0) - (a.year || 0));
-  } else if (state.sortBy === 'rating') {
-    list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
-  } else if (state.sortBy === 'length') {
-    list.sort((a, b) => (b.runtimeMinutes || 0) - (a.runtimeMinutes || 0));
-  }
-  return list;
-}
-
-// Срез фильмов для текущей страницы
-function getCurrentPageMovies(sortedList) {
-  const computedPages = Math.max(1, Math.ceil(sortedList.length / PAGE_SIZE));
-  state.totalPages = state.currentQuery ? computedPages : Math.max(9, computedPages);
-
-  if (state.currentPage > state.totalPages) {
-    state.currentPage = 1;
-  }
-
-  const start = (state.currentPage - 1) * PAGE_SIZE;
-  return sortedList.slice(start, start + PAGE_SIZE);
-}
-
-// Открытие / закрытие правой панели с деталями
-function selectMovie(movie) {
-  if (state.selectedId === movie.id) {
-    closeSidebar();
-    return;
-  }
-  state.selectedId = movie.id;
-  detailPlot.textContent = movie.plot;
-  detailActors.textContent = movie.actors;
-  detailAwards.textContent = movie.awards;
-  appWrapper.classList.add('sidebar-open');
-  renderGrid();
-}
-
-function closeSidebar() {
-  state.selectedId = null;
-  appWrapper.classList.remove('sidebar-open');
-  renderGrid();
-}
-
-// Рендер сетки карточек
-function renderGrid() {
-  const sorted = getSortedMovies();
-  const pageMovies = getCurrentPageMovies(sorted);
-
-  if (!pageMovies.length) {
-    moviesGrid.innerHTML = `<div class="status-banner">No movies found. Try another title.</div>`;
-    return;
-  }
-
-  moviesGrid.innerHTML = pageMovies
-    .map((movie) => {
-      const isSelected = movie.id === state.selectedId;
-      return `
-        <article class="movie-card ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(movie.id)}">
-          <h3 class="movie-title">${escapeHtml(movie.title)}</h3>
-          <div class="movie-meta">${movie.year || 'N/A'}</div>
-          <div class="movie-meta">${escapeHtml(movie.runtimeText)}</div>
-          <div class="movie-rating">
-            <span>IMDb rating: ${Number(movie.rating || 0).toFixed(1)}</span>
-            <svg class="star-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
-            </svg>
-          </div>
-          <div class="dots-row" aria-hidden="true">
-            <span class="dot"></span>
-            <span class="dot"></span>
-            <span class="dot"></span>
-          </div>
-        </article>
-      `;
-    })
-    .join('');
-
-  document.querySelectorAll('.movie-card').forEach((card) => {
-    card.addEventListener('click', () => {
-      const id = card.getAttribute('data-id');
-      const movie = pageMovies.find((m) => m.id === id);
-      if (movie) selectMovie(movie);
-    });
-  });
-}
-
-// Рендер пагинации "< 1 2 3 ... 9 >"
-function renderPagination() {
-  const total = state.totalPages;
-  const cur = state.currentPage;
-
-  let html = `<button type="button" class="page-btn" data-page="${Math.max(1, cur - 1)}" aria-label="Previous page">&lsaquo;</button>`;
-
-  const pagesToShow = [];
-  if (total <= 5) {
-    for (let i = 1; i <= total; i++) pagesToShow.push(i);
-  } else {
-    pagesToShow.push(1, 2, 3, '...', total);
-  }
-
-  pagesToShow.forEach((p) => {
-    if (p === '...') {
-      html += `<span class="page-dots">...</span>`;
-    } else {
-      html += `<button type="button" class="page-btn ${p === cur ? 'active' : ''}" data-page="${p}">${p}</button>`;
-    }
-  });
-
-  html += `<button type="button" class="page-btn" data-page="${Math.min(total, cur + 1)}" aria-label="Next page">&rsaquo;</button>`;
-  paginationEl.innerHTML = html;
-
-  paginationEl.querySelectorAll('.page-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const nextPage = parseInt(btn.getAttribute('data-page'), 10);
-      if (nextPage === state.currentPage) return;
-      state.currentPage = nextPage;
-      closeSidebar();
-      render();
-    });
-  });
-}
-
-function render() {
-  renderGrid();
-  renderPagination();
-}
-
+// ===== Маленькие помощники =====
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-// Обработчики событий
+// 166 -> "2h 46m"; нет данных -> "—"
+function formatMinutes(mins) {
+  if (!mins) return NO_DATA;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+// "166 min" -> 166, "N/A" -> null
+function parseMinutes(str) {
+  const match = String(str || '').match(/\d+/);
+  return match ? parseInt(match[0], 10) : null;
+}
+
+// "2016–2018" -> 2016, "N/A" -> null
+function parseYear(str) {
+  const match = String(str || '').match(/\d{4}/);
+  return match ? parseInt(match[0], 10) : null;
+}
+
+// "8.4" -> 8.4, "N/A" -> null
+function parseRating(str) {
+  const n = parseFloat(str);
+  return Number.isFinite(n) ? n : null;
+}
+
+function textOrFallback(value, fallback) {
+  return value && value !== 'N/A' ? value : fallback;
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// Выполняет fn для элементов небольшими пачками, чтобы не засыпать API запросами
+async function mapInBatches(items, batchSize, fn) {
+  const results = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const batch = items.slice(i, i + batchSize);
+    results.push(...(await Promise.all(batch.map(fn))));
+  }
+  return results;
+}
+
+// ===== OMDb API =====
+function omdbUrl(params) {
+  return `${OMDB_URL}?${new URLSearchParams({ apikey: OMDB_API_KEY, ...params })}`;
+}
+
+// Одна страница поиска. "Не найдено" -> пустой список, остальные ошибки -> throw
+async function fetchOmdbPage(query, page) {
+  const data = await fetchJson(omdbUrl({ s: query, type: 'movie', page }));
+  if (data.Response === 'True') return data;
+  if (OMDB_EMPTY_ERRORS.includes(data.Error)) return { Search: [], totalResults: '0' };
+  throw new Error(data.Error || 'OMDb error');
+}
+
+// Собираем фильм из краткой записи поиска (item) и подробностей (details)
+function buildOmdbMovie(item, details = {}) {
+  return {
+    id: item.imdbID,
+    title: details.Title || item.Title,
+    year: parseYear(details.Year || item.Year),
+    runtimeMinutes: parseMinutes(details.Runtime),
+    rating: parseRating(details.imdbRating),
+    plot: textOrFallback(details.Plot, 'No plot description available for this title.'),
+    actors: textOrFallback(details.Actors, 'Cast information unavailable'),
+    awards: textOrFallback(details.Awards, 'No recorded awards')
+  };
+}
+
+async function fetchOmdbDetails(item) {
+  if (detailsCache.has(item.imdbID)) return detailsCache.get(item.imdbID);
+
+  try {
+    const details = await fetchJson(omdbUrl({ i: item.imdbID, plot: 'full' }));
+    if (details.Response !== 'True') throw new Error(details.Error);
+    const movie = buildOmdbMovie(item, details);
+    detailsCache.set(item.imdbID, movie);
+    return movie;
+  } catch {
+    // Не удалось получить детали: показываем то, что есть, и не кэшируем
+    return buildOmdbMovie(item);
+  }
+}
+
+async function fetchFromOmdb(query) {
+  const first = await fetchOmdbPage(query, 1);
+  const items = [...first.Search];
+
+  const total = parseInt(first.totalResults, 10) || items.length;
+  const pagesCount = Math.min(MAX_OMDB_PAGES, Math.ceil(total / 10));
+  const extraPages = Array.from({ length: Math.max(0, pagesCount - 1) }, (_, i) => i + 2);
+
+  const extraResults = await Promise.all(
+    extraPages.map((p) => fetchOmdbPage(query, p).then((d) => d.Search).catch(() => []))
+  );
+  extraResults.forEach((list) => items.push(...list));
+
+  // Убираем дубликаты по imdbID
+  const unique = [...new Map(items.map((item) => [item.imdbID, item])).values()];
+  return mapInBatches(unique, DETAILS_BATCH_SIZE, fetchOmdbDetails);
+}
+
+// ===== Резерв: iTunes Search API (рейтингов там нет) =====
+async function fetchFromItunes(query) {
+  const params = new URLSearchParams({ term: query, entity: 'movie', limit: 30 });
+  const data = await fetchJson(`https://itunes.apple.com/search?${params}`);
+
+  return (data.results || [])
+    .filter((m) => m.trackName)
+    .map((m, i) => ({
+      id: `itunes-${m.trackId ?? i}`,
+      title: m.trackName,
+      year: m.releaseDate ? new Date(m.releaseDate).getFullYear() : null,
+      runtimeMinutes: m.trackTimeMillis ? Math.round(m.trackTimeMillis / 60000) : null,
+      rating: null,
+      plot: m.longDescription || m.shortDescription || 'No plot summary available.',
+      actors: m.artistName || 'Cast unavailable',
+      awards: [m.primaryGenreName, m.contentAdvisoryRating].filter(Boolean).join(' • ') || 'No recorded awards'
+    }));
+}
+
+// ===== Поиск =====
+async function searchMovies(query) {
+  const trimmed = query.trim();
+  const token = ++searchToken; // новый поиск делает все старые ответы неактуальными
+
+  state.currentPage = 1;
+  state.notice = '';
+  setSelected(null);
+
+  if (!trimmed) {
+    state.movies = [...DEFAULT_MOVIES];
+    render();
+    return;
+  }
+
+  moviesGrid.innerHTML = statusBanner(`Searching "${trimmed}"...`);
+
+  let movies = [];
+  let notice = '';
+
+  try {
+    movies = await fetchFromOmdb(trimmed);
+  } catch (omdbError) {
+    console.warn('OMDb не сработал, пробуем iTunes:', omdbError);
+    try {
+      movies = await fetchFromItunes(trimmed);
+      notice = 'OMDb is unavailable — showing iTunes results (no IMDb ratings).';
+    } catch (itunesError) {
+      console.error('iTunes тоже не сработал:', itunesError);
+      notice = 'Could not load movies. Check your connection and try again.';
+    }
+  }
+
+  if (token !== searchToken) return; // пока грузили, начался другой поиск
+
+  state.movies = movies;
+  state.notice = notice;
+  render();
+}
+
+// ===== Сортировка и страницы =====
+// Лучшие (новые / высокий рейтинг / длинные) — первыми, фильмы без данных — в конец
+function getSortedMovies() {
+  const list = [...state.movies];
+  const key = SORT_KEYS[state.sortBy];
+  if (!key) return list;
+  return list.sort((a, b) => (b[key] ?? -1) - (a[key] ?? -1));
+}
+
+// [1, 2, 3, '...', 9] — вокруг текущей страницы всегда есть соседи
+function getPageList(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+
+  const pages = new Set([1, total, current - 1, current, current + 1]);
+  if (current <= 2) pages.add(3);
+  if (current >= total - 1) pages.add(total - 2);
+
+  const sorted = [...pages].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+  const result = [];
+  sorted.forEach((p, i) => {
+    if (i > 0 && p - sorted[i - 1] > 1) result.push('...');
+    result.push(p);
+  });
+  return result;
+}
+
+// ===== Боковая панель =====
+function setSelected(movie) {
+  state.selectedId = movie ? movie.id : null;
+  appWrapper.classList.toggle('sidebar-open', Boolean(movie));
+
+  if (movie) {
+    detailPlot.textContent = movie.plot;
+    detailActors.textContent = movie.actors;
+    detailAwards.textContent = movie.awards;
+  }
+}
+
+// ===== Отрисовка =====
+function statusBanner(text) {
+  return `<div class="status-banner">${escapeHtml(text)}</div>`;
+}
+
+function renderCard(movie) {
+  const isSelected = movie.id === state.selectedId;
+  const rating = movie.rating !== null ? movie.rating.toFixed(1) : NO_DATA;
+
+  return `
+    <article class="movie-card ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(movie.id)}">
+      <h3 class="movie-title">${escapeHtml(movie.title)}</h3>
+      <div class="movie-meta">${movie.year ?? NO_DATA}</div>
+      <div class="movie-meta">${formatMinutes(movie.runtimeMinutes)}</div>
+      <div class="movie-rating">
+        <span>IMDb rating: ${rating}</span>
+        <svg class="star-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+        </svg>
+      </div>
+      <div class="dots-row" aria-hidden="true">
+        <span class="dot"></span>
+        <span class="dot"></span>
+        <span class="dot"></span>
+      </div>
+    </article>
+  `;
+}
+
+function renderGrid(pageMovies) {
+  const banner = state.notice ? statusBanner(state.notice) : '';
+
+  if (!pageMovies.length) {
+    moviesGrid.innerHTML = state.notice ? banner : statusBanner('No movies found. Try another title.');
+    return;
+  }
+
+  moviesGrid.innerHTML = banner + pageMovies.map(renderCard).join('');
+}
+
+function renderPagination(totalPages) {
+  const current = state.currentPage;
+
+  const prev = Math.max(1, current - 1);
+  const next = Math.min(totalPages, current + 1);
+
+  const pageButtons = getPageList(current, totalPages)
+    .map((p) =>
+      p === '...'
+        ? '<span class="page-dots">...</span>'
+        : `<button type="button" class="page-btn ${p === current ? 'active' : ''}" data-page="${p}">${p}</button>`
+    )
+    .join('');
+
+  paginationEl.innerHTML = `
+    <button type="button" class="page-btn" data-page="${prev}" aria-label="Previous page">&lsaquo;</button>
+    ${pageButtons}
+    <button type="button" class="page-btn" data-page="${next}" aria-label="Next page">&rsaquo;</button>
+  `;
+}
+
+function render() {
+  const sorted = getSortedMovies();
+  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  state.currentPage = Math.min(state.currentPage, totalPages);
+
+  const start = (state.currentPage - 1) * PAGE_SIZE;
+  renderGrid(sorted.slice(start, start + PAGE_SIZE));
+  renderPagination(totalPages);
+}
+
+// ===== События =====
 searchForm.addEventListener('submit', (e) => {
   e.preventDefault();
   searchMovies(searchInput.value);
@@ -336,22 +343,46 @@ searchForm.addEventListener('submit', (e) => {
 
 sortButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
-    const sortType = btn.getAttribute('data-sort');
-    if (state.sortBy === sortType) {
-      state.sortBy = null;
-      btn.classList.remove('active');
-    } else {
-      state.sortBy = sortType;
-      sortButtons.forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-    }
+    const sortType = btn.dataset.sort;
+    const turnOff = state.sortBy === sortType; // повторный клик снимает сортировку
+
+    state.sortBy = turnOff ? null : sortType;
+    sortButtons.forEach((b) => b.classList.toggle('active', b === btn && !turnOff));
+
     state.currentPage = 1;
-    closeSidebar();
+    setSelected(null);
     render();
   });
 });
 
-closeSidebarBtn.addEventListener('click', closeSidebar);
+// Один обработчик на всю сетку вместо отдельного на каждую карточку
+moviesGrid.addEventListener('click', (e) => {
+  const card = e.target.closest('.movie-card');
+  if (!card) return;
+
+  const movie = state.movies.find((m) => m.id === card.dataset.id);
+  if (!movie) return;
+
+  setSelected(state.selectedId === movie.id ? null : movie);
+  render();
+});
+
+paginationEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-page]');
+  if (!btn) return;
+
+  const page = Number(btn.dataset.page);
+  if (page === state.currentPage) return;
+
+  state.currentPage = page;
+  setSelected(null);
+  render();
+});
+
+closeSidebarBtn.addEventListener('click', () => {
+  setSelected(null);
+  render();
+});
 
 // Первичный рендер
 render();
